@@ -23,6 +23,8 @@ COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm,sharing=locked \
     npm ci --no-audit --no-fund
 
+#   
+COPY prisma ./prisma/
 
 # copy the entire project director ts.config included before running the build
 COPY --chown=nodejs:nodejs . .
