@@ -67,8 +67,7 @@ COPY --from=build --chown=nodejs:nodejs /app/dist ./dist
 # this is to copy the binary target for prisma that was failing in prod docker
 COPY --from=build --chown=nodejs:nodejs \
   /app/node_modules/@prisma/engines/libquery_engine-linux-musl-openssl-3.0.x.so.node \
-  ./node_modules/@prisma/engines/libquery_engine-linux-musl-openssl-3.0.x.so.node
-
+  ./dist/generated/prisma/libquery_engine-linux-musl-openssl-3.0.x.so.node
 
 USER nodejs
 
