@@ -35,6 +35,12 @@ export const ErrorType = {
     InvalidRefreshToken: 134,
     FileMissing: 135,
     InvalidToken: 136,
+    OldPasswordMissing: 137,
+    NewPasswordMissing: 138,
+    UrlIdMissing: 139,
+    CustomSlugAlreadyTaken: 140,
+    BillingCycleMissing: 141,
+    InvalidInput: 142,
 };
 
 interface ErrorResponse {
@@ -211,6 +217,36 @@ export function HandleServerError(type: number): ErrorResponse {
             return {
                 errorCode: type,
                 message: "Refresh Token Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.OldPasswordMissing:
+            return {
+                errorCode: type,
+                message: "Old Password Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.NewPasswordMissing:
+            return {
+                errorCode: type,
+                message: "New Password Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.UrlIdMissing:
+            return {
+                errorCode: type,
+                message: "Url Id Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.CustomSlugAlreadyTaken:
+            return {
+                errorCode: type,
+                message: "The Custom Slug Has Already Been Taken",
+                statusCode: 400,
+            };
+        case ErrorType.BillingCycleMissing:
+            return {
+                errorCode: type,
+                message: "Billing Cycle Not Provided",
                 statusCode: 400,
             };
         case ErrorType.LongUrlMissing:

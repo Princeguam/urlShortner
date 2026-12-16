@@ -12,14 +12,15 @@ export const kDefaultRedirectKey = "redirect";
 export const kDefaultCacheKey = "cache";
 export const kUsernameStoreKey = "username";
 export const kUserEmailStoreKey = "email";
-export const kBaseName = "Shortly";
+export const kBaseName = "Shortn";
 export const kWelcomeEmailSubject = `Welcome aboard to ${kBaseName}`;
 export const kEmailverificationSubject = `${kBaseName} Email Verification`;
 export const kForgotPasswordSubject = `Reset Password`;
 export const kDeadletterExchangeKey = "x-dead-letter-exchange";
 export const kDeadletterRoutingKey = "x-dead-letter-routing-key";
 export const kDeadLetterMessageTTL = "x-message-ttl";
-export const kBaseUrl = "http://www.shortly.com/";
+export const kBaseUrl = "shortn.my/";
+export const kApiBaseURl = "api.shortn.my/api/v1/";
 export const kLocalHost = "127.0.0.1.3000/v1/";
 export const BASE62 =
     "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";

@@ -27,9 +27,22 @@ export const User = {
     Id: true,
     Username: true,
     Email: true,
+    EmailVerified: true,
+    AvatarUrl: true,
+    IsActive: true,
+    IsDeleted: true,
+    Created: true,
+    Updated: true,
+};
+
+export const AdminUsers = {
+    Id: true,
+    Username: true,
+    Email: true,
     Created: true,
     EmailVerified: true,
     IsActive: true,
+    IsDeleted: true,
     Url: {
         select: {
             Id: true,
@@ -49,5 +62,6 @@ export const Plan = {
     MaxClicks: true,
     CustomSlug: true,
     Analytics: true,
+    IsActive: true,
     AnnualPrice: true,
 };
