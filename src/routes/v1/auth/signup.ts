@@ -200,6 +200,7 @@ SignUpRoute.post(
             select: {
                 Id: true,
                 Name: true,
+                Price: true,
             },
         });
 
@@ -232,6 +233,8 @@ SignUpRoute.post(
                 data: {
                     UserId: user.Id,
                     PlanId: planExist.Id,
+                    PlanName: planExist.Name,
+                    PlanPrice: planExist.Price,
                     BillingCycle: $Enums.BillingCycle.Monthly,
                     IsActive: true,
                 },

@@ -191,6 +191,8 @@ LoginRoute.post(
             },
         });
 
+        let { Password, ...payload } = user;
+
         res.cookie(kRrefreshTokenKey, refreshToken, kHttpOnlyCookieOption); // set httpOnly cookie
 
         res.status(200).json(
@@ -201,6 +203,7 @@ LoginRoute.post(
                     accessToken: accessToken,
                     expiresIn: accessTokenExpiration.getTime(),
                     role: user.Role,
+                    user: payload,
                     emailVerified: user.EmailVerified,
                 },
                 undefined,
