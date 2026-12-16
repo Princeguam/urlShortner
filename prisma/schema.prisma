@@ -7,7 +7,7 @@
 generator client {
   provider      = "prisma-client"
   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
-  output        = "../src/generated/prisma"
+  output        = "../generated/prisma"
 }
 
 datasource db {
@@ -52,6 +52,11 @@ enum PlanType {
 enum BillingCycle {
   Monthly
   Annually
+}
+
+enum ClickSource {
+  QR
+  Link
 }
 
 model Users {
@@ -139,9 +144,10 @@ model History {
 }
 
 model ClickLogs {
-  Id           Int       @id @default(autoincrement())
+  Id           Int         @id @default(autoincrement())
   UrlId        Int
   ReferrerId   Int?
+  Source       ClickSource @default(Link)
   IpAddress    String?
   UserAgent    String?
   Browser      String?
@@ -170,14 +176,15 @@ model Referrers {
 
 model Plan {
   Id          String   @id @default(uuid())
-  Name        PlanType @unique
-  Price       Decimal // monthly price
+  Name        String   @unique
+  Price       BigInt // monthly price in kobo
   PlanCode    String?
-  AnnualPrice Decimal? // discounted annual price
+  AnnualPrice BigInt? // discounted annual price in kobo
   MaxUrls     Int? // how many short urls allowed
   MaxClicks   Int? // click limit per month
   CustomSlug  Int? // custom short codes
   Analytics   Boolean  @default(false) // access to click analytics
+  IsActive    Boolean  @default(true)
   Created     DateTime @default(now())
   Updated     DateTime @updatedAt
 
@@ -188,6 +195,8 @@ model Subscription {
   Id                      String       @id @default(uuid())
   UserId                  Int
   PlanId                  String
+  PlanName                String
+  PlanPrice               BigInt // These are mostly for snapshots of the plan the user subscribes for incase of an edit to the plans
   BillingCycle            BillingCycle
   IsActive                Boolean      @default(false)
   GatewaySubscriptionCode String?      @unique
@@ -207,7 +216,7 @@ model Payments {
   Id             String        @id @default(uuid())
   UserId         Int
   SubscriptionId String
-  Amount         Decimal
+  Amount         BigInt
   Currency       String        @default("NGN")
   Status         PaymentStatus @default(PENDING)
 
