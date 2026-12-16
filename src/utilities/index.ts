@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import "./bigint.js";
 import { BASE62 } from "../constants/index.js";
 
 if (!process.env.JWT_SECRET) {
@@ -68,7 +69,7 @@ export function cleanUrl(url: string) {
         }
     }
 }
-export function convertToBoolean(value: string | number | null) {
+export function convertToBoolean(value: any) {
     if (typeof value == "boolean") return value;
     if (typeof value == "number") return value !== 0;
     if (value === null) return false;
@@ -109,6 +110,66 @@ export function getReferrerSource(value: string | null): string {
     return referrer;
 }
 
+export function toId(value: any) {
+    if (typeof value !== "number" && typeof value !== "string") return null;
+
+    let id = Number(value);
+    if (!Number.isInteger(id) || id < 1 || id > 2147483647) {
+        return null;
+    }
+    return id;
+}
+
+export function parseMoneyAmount(
+    value: number | string | bigint,
+    minimum: bigint = 1n,
+): bigint | null {
+    if (typeof value === "number") {
+        if (!Number.isSafeInteger(value)) return null;
+    } else if (typeof value === "string") {
+        value = value.trim();
+
+        if (!/^\d+$/.test(value)) return null;
+    }
+
+    const amount = BigInt(value);
+
+    return amount >= minimum && amount <= 9223372036854775807n ? amount : null;
+}
+
+export function parseCurrencyAmount(
+    value: number | string | bigint,
+    minimum: bigint = 0n,
+): bigint | null {
+    if (typeof value === "number") {
+        if (
+            !Number.isFinite(value) ||
+            Math.abs(value) > Number.MAX_SAFE_INTEGER
+        )
+            return null;
+        value = value.toString();
+    } else if (typeof value === "bigint") {
+        value = value.toString();
+    } else if (typeof value === "string") {
+        value = value.trim();
+    } else {
+        return null;
+    }
+
+    if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return null;
+
+    const [integer = "0", fraction = ""] = value.split(".");
+    const kobo = BigInt(integer) * 100n + BigInt(fraction.padEnd(2, "0"));
+
+    return kobo >= minimum && kobo <= 9223372036854775807n ? kobo : null;
+}
+
+export function convertToPaytackAmount(amount: bigint): number {
+    if (amount > BigInt(Number.MAX_SAFE_INTEGER) || amount < 1n) {
+        throw new Error("Amount out of range for Paystack");
+    }
+    return Number(amount);
+}
 export * from "./paystack.js";
 export * from "./sendResponse.js";
 export * from "./prismaClient.js";
