@@ -35,13 +35,11 @@ import {
     invalidateCache,
 } from "../../../middleware/index.js";
 
-const UrlShortneroute = express.Router();
+const UrlRoute = express.Router();
 
-UrlShortneroute.use(v1AuthMiddleware());
+UrlRoute.use(v1AuthMiddleware());
 
-UrlShortneroute.use(
-    rateLimiter(kDefaultRateLimitMaxRequest, kDefaultWindowSeconds),
-);
+UrlRoute.use(rateLimiter(kDefaultRateLimitMaxRequest, kDefaultWindowSeconds));
 
 type ArrangeBy = "LongUrl" | "ShortUrl" | "PreviousLongUrl" | "Created";
 
@@ -49,15 +47,11 @@ type ArrangeOrder = "asc" | "desc";
 
 type QueryOrderByObject = Partial<Record<ArrangeBy, ArrangeOrder>>;
 
-interface UrlShortnerPostBody {
+export interface UrlShortnerPostBody {
     parentUrl: string;
     expiration: Date | null;
     customSlug: string;
     isCustom: boolean;
-}
-
-interface UrlShortnerUpdateBody extends UrlShortnerPostBody {
-    urlId: number;
 }
 
 /**
@@ -91,7 +85,7 @@ interface UrlShortnerUpdateBody extends UrlShortnerPostBody {
  *
  */
 
-UrlShortneroute.get(
+UrlRoute.get(
     "/",
     cache({ ttlSeconds: 60 }),
     asyncHandler(async (req: Request, res: Response) => {
@@ -177,10 +171,12 @@ UrlShortneroute.get(
             }),
         ]);
 
-        let pageData = urls.map(({ History, ...otherData }) => ({
-            ...otherData,
-            History: History,
-        }));
+        let pageData = humps.camelizeKeys(
+            urls.map(({ History, ...otherData }) => ({
+                ...otherData,
+                History: History,
+            })),
+        );
 
         res.status(200).json(
             systemResponse(
@@ -190,7 +186,7 @@ UrlShortneroute.get(
                     page: !getAllRecord ? page : kDefaultQueryPage,
                     count: pageData.length,
                     totalPages: !getAllRecord
-                        ? Math.ceil(totalItems / page)
+                        ? Math.ceil(totalItems / count)
                         : kDefaultQueryPage,
                     totalItems,
                     pageData,
@@ -201,20 +197,8 @@ UrlShortneroute.get(
     }),
 );
 
-/**
- * @swagger
- * /home:
- *   post:
- *     tags:
- *       - Url
- *     summary: Create Short Url
- *     description: Create a short url custom or auto generated
- *     security:
- *       - BearerAuth: []
- *
- */
-
-UrlShortneroute.post(
+// COME BACK HERE TO FIX SOME POTENTIAL BUGS AND CUSTOM SLUGS UNIQUENESS AS WELL AS PAYMENT COSTRAINTS THAT SHOULD EXIST
+UrlRoute.post(
     "/",
     asyncHandler(async (req: Request, res: Response) => {
         let userId = req.store.get(kUserIdStoreKey);
@@ -363,78 +347,7 @@ UrlShortneroute.post(
     }),
 );
 
-UrlShortneroute.put(
-    "/",
-    asyncHandler(async (req: Request, res: Response) => {
-        let userId = req.store.get(kUserIdStoreKey);
-
-        let body: UrlShortnerUpdateBody = req.body;
-
-        let urlExist = await prismaClient.urls.findFirst({
-            where: {
-                Id: body.urlId,
-                UserId: userId,
-            },
-            select: $Types.Url,
-        });
-
-        if (!urlExist) {
-            let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.InvalidUrl,
-            );
-            res.status(statusCode).json(
-                systemResponse(false, message, undefined, errorCode),
-            );
-            return;
-        }
-
-        let transactionResult = await prismaClient.$transaction(async (tx) => {
-            let updatedUrl = await tx.urls.update({
-                where: {
-                    Id: body.urlId,
-                    UserId: userId,
-                },
-                data: {
-                    LongUrl: body.parentUrl ? body.parentUrl : urlExist.LongUrl,
-                    ExpiresAt: body.expiration ?? urlExist.ExpiresAt,
-                    ShortUrl: body.customSlug ?? urlExist.ShortUrl,
-                },
-            });
-
-            let history = await tx.history.create({
-                data: {
-                    ChangedById: userId,
-                    UrlId: body.urlId,
-                    PreviousShortUrl: urlExist.ShortUrl,
-                    NewShortUrl: updatedUrl ? updatedUrl.ShortUrl : null,
-                    PreviousLongUrl: urlExist.LongUrl,
-                    NewLongUrl: updatedUrl ? updatedUrl.LongUrl : null,
-                    Action: $Enums.ChangeAction.UPDATE,
-                    PreviousExpiration: urlExist.ExpiresAt,
-                    NewExpiration: updatedUrl
-                        ? updatedUrl.ExpiresAt
-                        : urlExist.ExpiresAt,
-                },
-                select: $Types.History,
-            });
-            return { updatedUrl, history };
-        });
-        await invalidateCache(
-            "json",
-            transactionResult.history.PreviousLongUrl,
-        );
-        res.status(200).json(
-            systemResponse(
-                true,
-                kDefaultSuccessMessage,
-                humps.camelizeKeys(transactionResult.history),
-                undefined,
-            ),
-        );
-    }),
-);
-
-UrlShortneroute.delete(
+UrlRoute.delete(
     "/",
     asyncHandler(async (req: Request, res: Response) => {
         let body = req.body;
@@ -456,4 +369,4 @@ UrlShortneroute.delete(
     }),
 );
 
-export default UrlShortneroute;
+export default UrlRoute;

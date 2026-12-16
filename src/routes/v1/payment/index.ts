@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import asyncHandler from "express-async-handler";
 import { v1AuthMiddleware } from "../../../middleware/authMiddleware.js";
 import {
+    kBaseUrl,
     kDefaultSuccessMessage,
     kLocalHost,
     kUserEmailStoreKey,
@@ -22,10 +23,25 @@ import {
     kPaymentChannels,
     kPaymentCurrency,
     webhookVerify,
+    convertToPaytackAmount,
 } from "../../../utilities/index.js";
 import humps from "humps";
 import { addMonths } from "date-fns";
 const PaymentRoute = express.Router();
+
+interface PaymentSubscriptionRequestBody {
+    planId: string;
+    billingCycle: $Enums.BillingCycle;
+}
+
+// FEW THINGS TO NOTE,
+// THE AMOUNTS ARE STORED IN KOBO,
+// THE CLIENT SENDS AMOUNTS IN NAIRA.
+
+// A WAY TO HAVE THE CUSTOMERS CANCEL THEIR SUBSCRIPTION FROM PAYSTACK
+// SO THEY ARE NO LONGER CHARGED ON DUE TIMES
+
+// A WAY FOR CUSTOMERS TO UPGRADE THEIR SUBSCRIPTION FROM A PLAN TO ANOTHER
 
 PaymentRoute.post(
     "/subscription",
@@ -33,7 +49,27 @@ PaymentRoute.post(
     asyncHandler(async (req: Request, res: Response) => {
         let userId = req.store.get(kUserIdStoreKey);
         let email = req.store.get(kUserEmailStoreKey);
-        let body = req.body;
+        let body: PaymentSubscriptionRequestBody = req.body;
+
+        if (!body.planId) {
+            let { message, errorCode, statusCode } = HandleServerError(
+                ErrorType.PlanIdMissing,
+            );
+            res.status(statusCode).json(
+                systemResponse(false, message, undefined, errorCode),
+            );
+            return;
+        }
+
+        if (!body.billingCycle) {
+            let { message, errorCode, statusCode } = HandleServerError(
+                ErrorType.BillingCycleMissing,
+            );
+            res.status(statusCode).json(
+                systemResponse(false, message, undefined, errorCode),
+            );
+            return;
+        }
 
         let plan = await prismaClient.plan.findUnique({
             where: {
@@ -59,9 +95,9 @@ PaymentRoute.post(
             return;
         }
 
-        let amount = Number(plan.Price) * 100;
+        let reference = `SHN_${uuid.v4()}`;
 
-        let reference = `URL_${uuid.v4()}`;
+        let amount = plan.Price;
 
         let { subscription, payment } = await prismaClient.$transaction(
             async (tx) => {
@@ -69,6 +105,8 @@ PaymentRoute.post(
                     data: {
                         UserId: userId,
                         PlanId: plan.Id,
+                        PlanName: plan.Name,
+                        PlanPrice: plan.Price,
                         BillingCycle: body.billingCycle,
                     },
                     select: {
@@ -107,13 +145,17 @@ PaymentRoute.post(
             },
         );
 
+        let env = process.env.NODE_ENV;
+
+        let paystackAmount = convertToPaytackAmount(amount);
+
         let transaction = await initializePayment({
             email: email,
-            amount: payment.Amount.toNumber(),
+            amount: paystackAmount,
             currency: kPaymentCurrency.NGN,
             plan: plan.PlanCode,
             reference: payment.Reference,
-            callback_url: `${kLocalHost}/verify?reference=${reference}`,
+            callback_url: `${env === "production" ? kBaseUrl : kLocalHost}/payment/verify?reference=${reference}`,
             metadata: {
                 userId: payment.UserId,
                 subscriptionId: payment.SubscriptionId,
