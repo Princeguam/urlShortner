@@ -1,4 +1,5 @@
 # prettier-ignore
+name: url-shortner
 services:
   # ==========================================
   # API — production
@@ -13,10 +14,10 @@ services:
       - .env
     container_name: urlshortener-api
     expose:
-      - "3000" #only descriptive. the port is open to communicate internally with other services
+      - "5000" #only descriptive. the port is open to communicate internally with other services
     environment:
       NODE_ENV: production
-      PORT: "${PORT:-3000}"
+      PORT: "${PORT:-5000}"
       DATABASE_URL: "postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}"
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
       RABBITMQ_URL: "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672"

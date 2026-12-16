@@ -66,7 +66,7 @@ RUN mkdir -p /app/node_modules/.vite && \
 USER nodejs
 
 # Expose ports
-EXPOSE 3000
+EXPOSE 5000
 
 # Start development server
 
