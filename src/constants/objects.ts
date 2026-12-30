@@ -5,6 +5,6 @@ export const kHttpOnlyCookieOption: CookieOptions = {
     httpOnly: true,
     secure: true,
     sameSite: "strict",
-    path: "/auth/refresh",
+    path: "/api/v1/auth/refresh",
     maxAge: kDefaultRefreshTokenExpiration,
 };

@@ -19,7 +19,7 @@ export const kForgotPasswordSubject = `Reset Password`;
 export const kDeadletterExchangeKey = "x-dead-letter-exchange";
 export const kDeadletterRoutingKey = "x-dead-letter-routing-key";
 export const kDeadLetterMessageTTL = "x-message-ttl";
-export const kBaseUrl = "shortn.my/";
+export const kBaseUrl = "shortn.my";
 export const kApiBaseURl = "api.shortn.my/api/v1/";
 export const kLocalHost = "127.0.0.1.3000/v1/";
 export const BASE62 =
@@ -30,6 +30,24 @@ export const kDefaultApiVersion = "v1";
 export const kDefaultBucketName = "urlshortner-2026-06-08T09-07-25-889Z";
 export const kFileFormDataKey = "files";
 export const kDefaultFileContentType = "application/octet-stream";
+export const kRestrictedCustomSlugs = [
+    "payment",
+    "api",
+    "shortn",
+    "verify",
+    "auth",
+    "login",
+    "signin",
+    "signup",
+    "plan",
+    "admin",
+    "home",
+    "users",
+    "profile",
+    "utils",
+    "docs",
+    "dashboard",
+];
 export const kWelcomeHTMLText = (name: string) => `<h1> Welcome, ${name} </h1> 
         <p> This is the text email! </p>
         `;

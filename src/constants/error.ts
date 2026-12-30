@@ -1,4 +1,5 @@
 export const ErrorType = {
+    BackendError: 100,
     PasswordMissing: 101,
     EmailMissing: 102,
     AuthorizationMissing: 103,
@@ -11,7 +12,7 @@ export const ErrorType = {
     IncorrectPassword: 110,
     InvalidUrl: 111,
     UrlExpired: 112,
-    UrlNotAvailable: 113,
+    UrlUnavailable: 113,
     UrlAlreadyExist: 114,
     UserUnavailable: 115,
     VerificationLinkExpired: 116,
@@ -41,6 +42,19 @@ export const ErrorType = {
     CustomSlugAlreadyTaken: 140,
     BillingCycleMissing: 141,
     InvalidInput: 142,
+    UsernameMissing: 143,
+    SubscriptionUnavailable: 144,
+    UserAlreadyExist: 145,
+    RecordStateChanged: 146,
+    ActivePlanNotFree: 147,
+    SubscriptionAlreadyExist: 148,
+    CustomSlugMissing: 149,
+    MaxQrPerMonthMissing: 150,
+    MaxUrlPerMonthMissing: 151,
+    SubscriptionUsageExpired: 152,
+    MaxUrlPerMonthReached: 153,
+    MaxCustomSlugPerMonthReached: 154,
+    UserIdMissing: 155,
 };
 
 interface ErrorResponse {
@@ -93,6 +107,31 @@ export function HandleServerError(type: number): ErrorResponse {
                 message: "Email Already Exist",
                 statusCode: 400,
             };
+        case ErrorType.UserAlreadyExist:
+            return {
+                errorCode: type,
+                message: "User Already Exist",
+                statusCode: 400,
+            };
+        case ErrorType.SubscriptionAlreadyExist:
+            return {
+                errorCode: type,
+                message: "Subscription Already Exist",
+                statusCode: 400,
+            };
+        case ErrorType.RecordStateChanged:
+            return {
+                errorCode: type,
+                message: "Record State Changed. Try Again",
+                statusCode: 400,
+            };
+        case ErrorType.ActivePlanNotFree:
+            return {
+                errorCode: type,
+                message:
+                    "A Paid Plan Is Currently Active. Upgrade To A Higher Plan",
+                statusCode: 400,
+            };
         case ErrorType.UsernameAlreadyExist:
             return {
                 errorCode: type,
@@ -115,6 +154,54 @@ export function HandleServerError(type: number): ErrorResponse {
             return {
                 errorCode: type,
                 message: "Password Incorrect",
+                statusCode: 400,
+            };
+        case ErrorType.UsernameMissing:
+            return {
+                errorCode: type,
+                message: "Username Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.CustomSlugMissing:
+            return {
+                errorCode: type,
+                message: "Custom Slug Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.MaxQrPerMonthMissing:
+            return {
+                errorCode: type,
+                message: "Max QR Code Per Month Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.MaxUrlPerMonthMissing:
+            return {
+                errorCode: type,
+                message: "Max Url Per Month Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.SubscriptionUnavailable:
+            return {
+                errorCode: type,
+                message: "Subscription Unavailable",
+                statusCode: 400,
+            };
+        case ErrorType.SubscriptionUsageExpired:
+            return {
+                errorCode: type,
+                message: "Subscription Usage Expired. Please Purchase a Plan",
+                statusCode: 400,
+            };
+        case ErrorType.MaxUrlPerMonthReached:
+            return {
+                errorCode: type,
+                message: "Monthly Max Url Limit Reached",
+                statusCode: 400,
+            };
+        case ErrorType.MaxCustomSlugPerMonthReached:
+            return {
+                errorCode: type,
+                message: "Monthly Max Custom Limit Reached",
                 statusCode: 400,
             };
         case ErrorType.InvalidUrl:
@@ -147,7 +234,7 @@ export function HandleServerError(type: number): ErrorResponse {
                 message: "Url Expired",
                 statusCode: 400,
             };
-        case ErrorType.UrlNotAvailable:
+        case ErrorType.UrlUnavailable:
             return {
                 errorCode: type,
                 message: "Url Unavailable",
@@ -205,6 +292,12 @@ export function HandleServerError(type: number): ErrorResponse {
             return {
                 errorCode: type,
                 message: "Plan Price Not Provided",
+                statusCode: 400,
+            };
+        case ErrorType.UserIdMissing:
+            return {
+                errorCode: type,
+                message: "User Id Not Provided",
                 statusCode: 400,
             };
         case ErrorType.FileMissing:
@@ -296,6 +389,12 @@ export function HandleServerError(type: number): ErrorResponse {
                 errorCode: type,
                 message: "Not Authorized",
                 statusCode: 403,
+            };
+        case ErrorType.BackendError:
+            return {
+                errorCode: type,
+                message: "Something Went Wrong",
+                statusCode: 500,
             };
         default:
             return {
