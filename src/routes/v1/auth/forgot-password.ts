@@ -104,12 +104,7 @@ ForgotPasswordRoute.post(
         });
 
         res.status(200).json(
-            systemResponse(
-                true,
-                kDefaultSuccessMessage,
-                "emailSent",
-                undefined,
-            ),
+            systemResponse(true, kDefaultSuccessMessage, null, undefined),
         );
     }),
 );

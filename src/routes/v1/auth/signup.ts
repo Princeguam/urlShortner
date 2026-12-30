@@ -6,7 +6,14 @@ import {
     generateJwtToken,
     decodeJwtToken,
     sendEmail,
+    Prisma,
+    type TxResult,
+    TxAbort,
 } from "../../../utilities/index.js";
+// import type {
+//     UsersGetPayload,
+//     SubscriptionGetPayload,
+// } from "../../../utilities/index.js";
 import {
     HandleServerError,
     ErrorType,
@@ -18,14 +25,15 @@ import {
     $Enums,
     kEmailverificationSubject,
     kRrefreshTokenKey,
+    $Types,
 } from "../../../constants/index.js";
 import { hash } from "bcrypt";
 import * as uuid from "uuid";
 import { addDays, addMinutes, isAfter } from "date-fns";
-import * as humps from "humps";
 import { rateLimiter } from "../../../middleware/index.js";
 import { publish } from "../../../worker/producer.js";
 import { kHttpOnlyCookieOption } from "../../../constants/objects.js";
+import humps from "humps";
 
 const SignUpRoute = express.Router();
 
@@ -108,6 +116,7 @@ SignUpRoute.post(
     "/",
     asyncHandler(async (req: Request, res: Response) => {
         let body: SignUpBody = req.body;
+        let now = new Date();
 
         if (!body.email) {
             let { message, errorCode, statusCode } = HandleServerError(
@@ -130,35 +139,13 @@ SignUpRoute.post(
 
         if (!body.username) {
             let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.PasswordMissing,
+                ErrorType.UsernameMissing,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
             );
             return;
         }
-
-        // const roleMap = {
-        //     user: $Enums.Role.USER,
-        //     admin: $Enums.Role.ADMIN,
-        // };
-
-        // const roleBody = body.role?.toLowerCase();
-
-        // const role =
-        //     roleBody && roleBody in roleMap
-        //         ? roleMap[roleBody as keyof typeof roleMap]
-        //         : undefined;
-
-        // if (!role) {
-        //     let { message, errorCode, statusCode } = HandleServerError(
-        //         ErrorType.InvalidRole,
-        //     );
-        //     res.status(statusCode).json(
-        //         systemResponse(false, message, undefined, errorCode),
-        //     );
-        //     return;
-        // }
 
         let usernameExistQuery = prismaClient.users.findFirst({
             where: { Username: body.username },
@@ -193,20 +180,91 @@ SignUpRoute.post(
 
         const hashedPassword = await hash(body.password, kDefaultSaltRounds);
 
-        let planExist = await prismaClient.plan.findUnique({
-            where: {
-                Name: $Enums.PlanType.Free,
-            },
-            select: {
-                Id: true,
-                Name: true,
-                Price: true,
-            },
-        });
+        type SignupTxData = {
+            user: Prisma.UsersGetPayload<{ select: typeof $Types.User }>;
+            subscription: Prisma.SubscriptionGetPayload<{
+                select: typeof $Types.Subscription;
+            }>;
+        };
 
-        if (!planExist) {
-            let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.PlanUnavailable,
+        let transact: TxResult<SignupTxData>;
+        let startPeriod = now;
+        let endPeriod = addDays(now, 30);
+
+        try {
+            let data = await prismaClient.$transaction(
+                async (tx) => {
+                    let planExist = await tx.plan.findUnique({
+                        where: {
+                            Name: $Enums.PlanType.Free,
+                        },
+                        select: $Types.Plan,
+                    });
+
+                    if (!planExist) {
+                        throw new TxAbort(ErrorType.PlanUnavailable);
+                    }
+
+                    let user = await tx.users.create({
+                        data: {
+                            Username: body.username,
+                            Email: body.email,
+                            Password: hashedPassword,
+                            Role: $Enums.Role.USER,
+                        },
+                        select: $Types.User,
+                    });
+
+                    let subscription = await tx.subscription.create({
+                        data: {
+                            UserId: user.Id,
+                            PlanId: planExist.Id,
+                            PlanName: planExist.Name,
+                            PlanPrice: planExist.Price,
+                            PlanCustomSlug: planExist.CustomSlug,
+                            MaxQrCodesPerMonth: planExist.MaxQrCodesPerMonth,
+                            PlanMaxMurlsPerMonth: planExist.MaxUrlsPerMonth,
+                            PlanMaxUrls: planExist.MaxUrls ?? 100, // come back later to fix this when you get a clear understanding of the plan you want to stick with
+                            PlanMaxClicks: planExist.MaxClicks ?? 100,
+                            BillingCycle: $Enums.BillingCycle.Monthly,
+                            IsActive: true,
+                            Status: $Enums.SubscriptionStatus.Active,
+                        },
+                        select: $Types.Subscription,
+                    });
+
+                    await tx.subscriptionUsages.create({
+                        data: {
+                            SubscriptionId: subscription.Id,
+                            PeriodStart: startPeriod,
+                            PeriodEnd: endPeriod,
+                        },
+                    });
+
+                    return { user, subscription };
+                },
+                { isolationLevel: "Serializable" },
+            );
+
+            transact = { ok: true, data: data };
+        } catch (err: any) {
+            if (err instanceof TxAbort) {
+                transact = { ok: false, errorType: err.errorType };
+            } else if (err.code === "P2002") {
+                transact = { ok: false, errorType: ErrorType.UserAlreadyExist };
+            } else if (["P2034", "P2025"].includes(err.code)) {
+                transact = {
+                    ok: false,
+                    errorType: ErrorType.RecordStateChanged,
+                };
+            } else {
+                throw err;
+            }
+        }
+
+        if (!transact.ok) {
+            let { statusCode, message, errorCode } = HandleServerError(
+                transact.errorType,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -214,35 +272,8 @@ SignUpRoute.post(
             return;
         }
 
-        let transactionResult = await prismaClient.$transaction(async (tx) => {
-            let user = await tx.users.create({
-                data: {
-                    Username: body.username,
-                    Email: body.email,
-                    Password: hashedPassword,
-                    Role: $Enums.Role.USER,
-                },
-                select: {
-                    Id: true,
-                    Role: true,
-                    EmailVerified: true,
-                },
-            });
+        let { user, subscription } = transact.data;
 
-            let subscription = await tx.subscription.create({
-                data: {
-                    UserId: user.Id,
-                    PlanId: planExist.Id,
-                    PlanName: planExist.Name,
-                    PlanPrice: planExist.Price,
-                    BillingCycle: $Enums.BillingCycle.Monthly,
-                    IsActive: true,
-                },
-            });
-            return { user, subscription };
-        });
-
-        let now = new Date();
         let sessionId = uuid.v4();
         let accessTokenExpiration = addDays(now, 1);
         let refreshTokenExpiration = addDays(now, 14);
@@ -264,12 +295,12 @@ SignUpRoute.post(
             kDefaultRefreshTokenExpirationIn,
         );
 
-        let expiration = refreshTokenExpiration;
+        let expiration = accessTokenExpiration.getTime();
 
         await prismaClient.userSessions.create({
             data: {
                 Id: sessionId,
-                UserId: transactionResult.user.Id,
+                UserId: user.Id,
                 RefreshToken: refreshToken,
                 Expiration: refreshTokenExpiration,
             },
@@ -281,7 +312,7 @@ SignUpRoute.post(
 
         await prismaClient.userToken.create({
             data: {
-                UserId: transactionResult.user.Id,
+                UserId: user.Id,
                 Token: emailVerificationToken,
                 Expiration: emailTokenExpiration,
                 Type: $Enums.TokenType.EmailVerification,
@@ -302,11 +333,11 @@ SignUpRoute.post(
             systemResponse(
                 true,
                 kDefaultSuccessMessage,
-                {
+                humps.camelizeKeys({
+                    ...user,
                     accessToken: accessToken,
-                    expiresIn: expiration.getTime(),
-                    role: transactionResult.user.Role,
-                },
+                    expiresIn: expiration,
+                }),
                 undefined,
             ),
         );

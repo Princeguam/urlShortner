@@ -5,10 +5,12 @@ import RefreshRoute from "./refresh.js";
 import ForgotPasswordRoute from "./forgot-password.js";
 import VerifyEmailRoute from "./verify-email.js";
 import PasswordResetRoute from "./password-reset.js";
+import LogoutRoute from "./logout.js";
 
 const AuthRoute = express.Router();
 
 AuthRoute.use("/login", LoginRoute);
+AuthRoute.use("/logout", LogoutRoute);
 AuthRoute.use("/signup", SignUpRoute);
 AuthRoute.use("/refresh", RefreshRoute);
 AuthRoute.use("/forgot-password", ForgotPasswordRoute);

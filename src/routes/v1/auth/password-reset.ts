@@ -28,7 +28,7 @@ import { compareSync, hash } from "bcrypt";
 import { addDays, addMinutes, isAfter } from "date-fns";
 import * as uuid from "uuid";
 import { kHttpOnlyCookieOption } from "../../../constants/objects.js";
-
+import humps from "humps";
 const PasswordResetRoute = express.Router();
 
 PasswordResetRoute.use(
@@ -281,12 +281,12 @@ PasswordResetRoute.post(
                 systemResponse(
                     true,
                     kDefaultSuccessMessage,
-                    {
+                    humps.camelizeKeys({
                         accessToken: accessToken,
                         expiresIn: accessTokenExpiration.getTime(),
                         role: userExist.Role,
                         emailVerified: userExist.EmailVerified,
-                    },
+                    }),
                     undefined,
                 ),
             );

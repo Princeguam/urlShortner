@@ -53,3 +53,5 @@ LogoutRoute.post(
         );
     }),
 );
+
+export default LogoutRoute;

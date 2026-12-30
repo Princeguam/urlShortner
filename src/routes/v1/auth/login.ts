@@ -23,6 +23,7 @@ import { compareSync } from "bcrypt";
 import { addDays } from "date-fns";
 import * as uuid from "uuid";
 import { kHttpOnlyCookieOption } from "../../../constants/objects.js";
+import humps from "humps";
 
 const LoginRoute = express.Router();
 
@@ -121,6 +122,7 @@ LoginRoute.post(
                 Email: true,
                 Password: true,
                 Username: true,
+                AvatarUrl: true,
                 Role: true,
                 EmailVerified: true,
                 IsActive: true,
@@ -151,6 +153,16 @@ LoginRoute.post(
         if (user.IsDeleted) {
             let { message, errorCode, statusCode } = HandleServerError(
                 ErrorType.UserDeactivated,
+            );
+            res.status(statusCode).json(
+                systemResponse(false, message, undefined, errorCode),
+            );
+            return;
+        }
+
+        if (!user.IsActive) {
+            let { message, errorCode, statusCode } = HandleServerError(
+                ErrorType.UserUnavailable,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -199,13 +211,13 @@ LoginRoute.post(
             systemResponse(
                 true,
                 kDefaultSuccessMessage,
-                {
+                humps.camelizeKeys({
                     accessToken: accessToken,
                     expiresIn: accessTokenExpiration.getTime(),
                     role: user.Role,
                     user: payload,
                     emailVerified: user.EmailVerified,
-                },
+                }),
                 undefined,
             ),
         );

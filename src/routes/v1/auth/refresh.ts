@@ -14,7 +14,7 @@ import {
 } from "../../../constants/index.js";
 import { addDays, isAfter, toDate } from "date-fns";
 import { rateLimiter, expressCookieParser } from "../../../middleware/index.js";
-
+import humps from "humps";
 const RefreshRoute = express.Router();
 
 RefreshRoute.use(rateLimiter(10, 3000));
@@ -151,11 +151,11 @@ RefreshRoute.post(
                 systemResponse(
                     true,
                     kDefaultSuccessMessage,
-                    {
+                    humps.camelizeKeys({
                         accessToken: newAccessToken,
                         expiresIn: accessTokenExpiration.getTime(),
                         role: user.User.Role,
-                    },
+                    }),
                     undefined,
                 ),
             );
