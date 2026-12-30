@@ -25,13 +25,8 @@ import {
     $Enums,
 } from "../../../../constants/index.js";
 import humps from "humps";
-import { addDays, addHours, isAfter } from "date-fns";
-import { nanoid } from "nanoid";
-import {
-    rateLimiter,
-    v1AuthMiddleware,
-    userRolePermit,
-} from "../../../../middleware/index.js";
+
+import AdminUserIDRoute from "./[userId]/index.js";
 
 const AdminUserRoute = express.Router();
 
@@ -42,8 +37,6 @@ type ArrangeOrder = "asc" | "desc";
 AdminUserRoute.get(
     "/all",
     asyncHandler(async (req: Request, res: Response) => {
-        let userId = req.store.get(kUserIdStoreKey);
-
         let url = new URL(req.url || String(), `http://${req.headers.host}`);
         let search = url.searchParams.get("search") || kDefaultSearchQuery;
 
@@ -130,13 +123,8 @@ AdminUserRoute.get(
             }),
         ]);
 
-        // ADD PAGINATION TO THIS ENDPOINT AS WELL
+        let pageData = humps.camelizeKeys(users);
 
-        let pageData = users.map(({ Username, Created, ...otherData }) => ({
-            Username: Username,
-            Created: Created,
-            ...otherData,
-        }));
         res.status(200).json(
             systemResponse(
                 true,
@@ -145,7 +133,7 @@ AdminUserRoute.get(
                     page: !getAllRecord ? page : kDefaultQueryPage,
                     count: pageData.length,
                     totalPages: !getAllRecord
-                        ? Math.ceil(totalItems / page)
+                        ? Math.ceil(totalItems / count)
                         : kDefaultQueryPage,
                     totalItems,
                     pageData,
@@ -155,5 +143,7 @@ AdminUserRoute.get(
         );
     }),
 );
+
+AdminUserRoute.use("/", AdminUserIDRoute);
 
 export default AdminUserRoute;

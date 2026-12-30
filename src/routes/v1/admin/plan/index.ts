@@ -26,6 +26,8 @@ interface PlanRequestBody {
     maxUrls: number;
     customSlug: number;
     analytics: boolean;
+    maxUrlPerMonth: number;
+    maxQrCodePerMonth: number;
 }
 
 AdminPlanRoute.get(
@@ -64,6 +66,27 @@ AdminPlanRoute.post(
             );
             return;
         }
+
+        if (!body.maxQrCodePerMonth) {
+            let { message, errorCode, statusCode } = HandleServerError(
+                ErrorType.MaxQrPerMonthMissing,
+            );
+            res.status(statusCode).json(
+                systemResponse(false, message, undefined, errorCode),
+            );
+            return;
+        }
+
+        if (!body.maxUrlPerMonth) {
+            let { message, errorCode, statusCode } = HandleServerError(
+                ErrorType.MaxUrlPerMonthMissing,
+            );
+            res.status(statusCode).json(
+                systemResponse(false, message, undefined, errorCode),
+            );
+            return;
+        }
+
         if (body.price === undefined) {
             let { message, errorCode, statusCode } = HandleServerError(
                 ErrorType.PlanPriceMissing,
@@ -111,16 +134,10 @@ AdminPlanRoute.post(
                 CustomSlug: body.customSlug,
                 Analytics: body.analytics,
                 IsActive: true,
+                MaxQrCodesPerMonth: body.maxQrCodePerMonth,
+                MaxUrlsPerMonth: body.maxUrlPerMonth,
             },
-            select: {
-                Id: true,
-                Name: true,
-                Price: true,
-                MaxClicks: true,
-                MaxUrls: true,
-                CustomSlug: true,
-                Analytics: true,
-            },
+            select: $Types.Plan,
         });
         res.status(200).json(
             systemResponse(

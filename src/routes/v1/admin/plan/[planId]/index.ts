@@ -24,6 +24,8 @@ interface PlanUpdateRequestBody {
     maxUrls: number | null;
     customSlug: number | null;
     analytics: boolean | null;
+    maxUrlPerMonth: number | null;
+    maxQrCodePerMonth: number | null;
 }
 
 AdminPlanIDRoute.get(
@@ -42,7 +44,9 @@ AdminPlanIDRoute.get(
         }
 
         let plan = await prismaClient.plan.findFirst({
-            where: { Id: planId },
+            where: {
+                Id: planId,
+            },
             select: $Types.Plan,
         });
 
@@ -67,6 +71,7 @@ AdminPlanIDRoute.get(
     }),
 );
 
+// WHEN UPDATING PLAN, SINCE IT IS PAYSTACK PLAN, THE PAYSTACK PLAN SHOULD BE UPDATED AS WELL ESPECIALLY IF THE AMOUNT IS WHAT IS EDITED
 AdminPlanIDRoute.put(
     "/:planId",
     asyncHandler(async (req: Request, res: Response) => {
@@ -145,6 +150,11 @@ AdminPlanIDRoute.put(
                 MaxUrls: body.maxUrls ?? planExist.MaxUrls,
                 Analytics: body.analytics ?? planExist.Analytics,
                 CustomSlug: body.customSlug ?? planExist.CustomSlug,
+                MaxQrCodesPerMonth:
+                    body.maxQrCodePerMonth ?? planExist.MaxQrCodesPerMonth,
+                MaxUrlsPerMonth:
+                    body.maxUrlPerMonth ?? planExist.MaxUrlsPerMonth,
+                IsActive: body.isActive,
             },
             select: $Types.Plan,
         });
