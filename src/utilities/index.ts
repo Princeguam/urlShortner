@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import "./bigint.js";
 import { BASE62 } from "../constants/index.js";
+import { ErrorType } from "../constants/index.js";
 
 if (!process.env.JWT_SECRET) {
     throw new Error(
@@ -170,6 +171,51 @@ export function convertToPaytackAmount(amount: bigint): number {
     }
     return Number(amount);
 }
+
+export function isValidDate(input: any) {
+    if (input == null || input === "") return false;
+    if (input instanceof Date) {
+        return !Number.isNaN(input.getTime());
+    }
+    if (typeof input === "number") {
+        return !Number.isNaN(new Date(input).getTime());
+    }
+    if (typeof input !== "string") {
+        return false;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(input)) {
+        return false;
+    }
+
+    // Check the written calendar date before parsing any time-zone offset.
+    const datePart = input.slice(0, 10);
+    const calendarDate = new Date(`${datePart}T00:00:00.000Z`);
+    if (Number.isNaN(calendarDate.getTime())) {
+        return false;
+    }
+    if (calendarDate.toISOString().slice(0, 10) !== datePart) {
+        return false;
+    }
+
+    const date = new Date(input);
+    return !Number.isNaN(date.getTime());
+}
+
+export function toDateNative(value: any) {
+    return new Date(value);
+}
+
+export type TxErrorType = (typeof ErrorType)[keyof typeof ErrorType];
+export class TxAbort extends Error {
+    constructor(public readonly errorType: TxErrorType) {
+        super(String(errorType));
+    }
+}
+
+export type TxResult<T> =
+    | { ok: true; data: T }
+    | { ok: false; errorType: TxErrorType };
+
 export * from "./paystack.js";
 export * from "./sendResponse.js";
 export * from "./prismaClient.js";
