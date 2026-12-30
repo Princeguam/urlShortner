@@ -2,6 +2,7 @@ import type { ClickPayload } from "../types.js";
 import { EXCHANGE, getChannel } from "../connection.js";
 import { prismaClient, getReferrerSource } from "../../utilities/index.js";
 import {
+    $Enums,
     kDeadletterExchangeKey,
     kDeadLetterMessageTTL,
     kDeadletterRoutingKey,
@@ -51,6 +52,7 @@ export async function startAnalyticsConsumer() {
                     },
                     select: {
                         Id: true,
+                        UserId: true,
                     },
                 });
 
@@ -90,6 +92,33 @@ export async function startAnalyticsConsumer() {
                         Clicks: { increment: 1 },
                     },
                 });
+                let activeUsage = await tx.subscriptionUsages.findFirst({
+                    where: {
+                        Subscription: {
+                            UserId: url.UserId,
+                            Status: $Enums.SubscriptionStatus.Active,
+                            CancelledAt: null,
+                            IsActive: true,
+                        },
+                    },
+                    select: {
+                        Id: true,
+                    },
+                    orderBy: {
+                        PeriodEnd: "desc",
+                    },
+                });
+
+                if (activeUsage) {
+                    await tx.subscriptionUsages.update({
+                        where: {
+                            Id: activeUsage.Id,
+                        },
+                        data: {
+                            ClicksReceived: { increment: 1 },
+                        },
+                    });
+                }
             });
 
             channel.ack(message);

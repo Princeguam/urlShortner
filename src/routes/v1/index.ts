@@ -58,8 +58,8 @@ V1Route.use("/email", EmailRoute);
 V1Route.use("/home", UrlShortneroute);
 V1Route.use("/payment", PaymentRoute);
 V1Route.use("/profile", ProfileRoute);
-V1Route.use("plan", PlanRoute);
-V1Route.use("utils", UtilsRoute);
+V1Route.use("/plan", PlanRoute);
+V1Route.use("/utils", UtilsRoute);
 V1Route.use("/", RedirectRoute);
 
 export default V1Route;

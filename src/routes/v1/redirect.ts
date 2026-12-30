@@ -5,7 +5,7 @@ import {
     prismaClient,
     base62Decode,
 } from "../../utilities/index.js";
-import { ErrorType, HandleServerError } from "../../constants/index.js";
+import { $Enums, ErrorType, HandleServerError } from "../../constants/index.js";
 import { isAfter } from "date-fns";
 import { cache } from "../../middleware/index.js";
 import { publish } from "../../worker/producer.js";
@@ -49,10 +49,10 @@ RedirectRoute.get(
         },
     }),
     asyncHandler(async (req: Request, res: Response) => {
-        let url = req.params.shortCode?.toString();
+        let shortCode = req.params.shortCode?.toString();
         let now = new Date();
 
-        if (!url) {
+        if (!shortCode) {
             let { message, errorCode, statusCode } = HandleServerError(
                 ErrorType.UrlExpired,
             );
@@ -66,13 +66,14 @@ RedirectRoute.get(
 
         let getUrl = await prismaClient.urls.findFirst({
             where: {
-                ShortUrl: url,
+                ShortUrl: shortCode,
             },
             select: {
                 Id: true,
                 LongUrl: true,
                 ShortUrl: true,
                 IsActive: true,
+                Title: true,
                 Clicks: true,
                 ExpiresAt: true,
                 IsCustom: true,
@@ -80,6 +81,12 @@ RedirectRoute.get(
                     select: {
                         Id: true,
                         Subscription: {
+                            where: {
+                                IsActive: true,
+                            },
+                            orderBy: {
+                                StartDate: "desc",
+                            },
                             select: {
                                 Id: true,
                                 EndDate: true,
@@ -91,25 +98,35 @@ RedirectRoute.get(
             },
         });
 
-        let userPlan = await prismaClient.subscription.findFirst({
+        if (!getUrl) {
+            let { message, errorCode, statusCode } = HandleServerError(
+                ErrorType.UrlUnavailable,
+            );
+            res.status(statusCode).json(
+                systemResponse(false, message, undefined, errorCode),
+            );
+            return;
+        }
+
+        let activeSubscription = await prismaClient.subscription.findFirst({
             where: {
                 IsActive: true,
-                UserId: getUrl?.CreatedBy.Id!,
+                UserId: getUrl.CreatedBy.Id,
+                Status: $Enums.SubscriptionStatus.Active,
+                CancelledAt: null,
+            },
+            orderBy: {
+                Created: "desc",
             },
             select: {
                 Id: true,
-                Plan: {
-                    select: {
-                        Id: true,
-                        MaxClicks: true,
-                    },
-                },
+                PlanMaxClicks: true,
             },
         });
 
-        if (!getUrl) {
+        if (!activeSubscription) {
             let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.UrlNotAvailable,
+                ErrorType.SubscriptionUnavailable,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -117,28 +134,20 @@ RedirectRoute.get(
             return;
         }
 
-        if (getUrl?.Clicks! >= userPlan?.Plan.MaxClicks!) {
-            let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.MaxClicksReached,
-            );
-            res.status(statusCode).json(
-                systemResponse(false, message, undefined, errorCode),
-            );
-            return;
+        if (activeSubscription.PlanMaxClicks) {
+            if (getUrl.Clicks >= activeSubscription.PlanMaxClicks) {
+                let { message, errorCode, statusCode } = HandleServerError(
+                    ErrorType.MaxClicksReached,
+                );
+                res.status(statusCode).json(
+                    systemResponse(false, message, undefined, errorCode),
+                );
+                return;
+            }
         }
-
-        // THIS WILL BE MOVED TO THE MESSAGE BROKER
-        // await prismaClient.urls.update({
-        //     where: {
-        //         Id: getUrl.Id,
-        //     },
-        //     data: {
-        //         Clicks: { increment: 1 },
-        //     },
-        // });
 
         await publish("analytics.click", {
-            shortUrl: url,
+            shortUrl: shortCode,
             browser: req.useragent?.browser.toString() ?? null,
             ipAddress: req.ip?.toString() ?? null,
             clickedAt: new Date(),
