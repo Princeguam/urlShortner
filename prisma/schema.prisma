@@ -59,10 +59,17 @@ enum ClickSource {
   Link
 }
 
+enum SubscriptionStatus {
+  Pending
+  Active
+  Cancelled
+  Expired
+}
+
 model Users {
   Id            Int      @id @default(autoincrement())
   Username      String
-  Email         String
+  Email         String   @unique
   Password      String
   AvatarUrl     String?
   Role          Role     @default(USER)
@@ -79,7 +86,6 @@ model Users {
   Payment      Payments[]
   Subscription Subscription[]
 
-  @@unique([Email, Password])
   @@index([Username, Email])
 }
 
@@ -112,11 +118,12 @@ model UserSessions {
 model Urls {
   Id        Int      @id @default(autoincrement())
   UserId    Int
+  Title     String?
   LongUrl   String
   ShortUrl  String   @unique
   IsCustom  Boolean  @default(false)
   IsActive  Boolean?
-  Clicks    Int?     @default(0)
+  Clicks    Int      @default(0)
   ExpiresAt DateTime
   Created   DateTime @default(now())
   Updated   DateTime @updatedAt
@@ -124,6 +131,19 @@ model Urls {
   CreatedBy Users       @relation(fields: [UserId], references: [Id], onDelete: Cascade)
   ClickLog  ClickLogs[]
   History   History[]
+  QrCode    QrCodes?
+}
+
+model QrCodes {
+  Id       Int      @id @default(autoincrement())
+  UrlId    Int      @unique
+  BgColour String? // For now i wont be implementing this yet, but just to have it
+  FgColour String?
+  Size     Int?
+  Format   String?
+  Created  DateTime @default(now())
+  Updated  DateTime @updatedAt
+  Url      Urls     @relation(fields: [UrlId], references: [Id], onDelete: Cascade)
 }
 
 model History {
@@ -139,7 +159,7 @@ model History {
   NewExpiration      DateTime?
   ChangedAt          DateTime     @default(now())
 
-  ChangedBy Users @relation(fields: [ChangedById], references: [Id])
+  ChangedBy Users @relation(fields: [ChangedById], references: [Id], onDelete: Cascade)
   Url       Urls  @relation(fields: [UrlId], references: [Id], onDelete: Cascade)
 }
 
@@ -175,41 +195,67 @@ model Referrers {
 }
 
 model Plan {
-  Id          String   @id @default(uuid())
-  Name        String   @unique
-  Price       BigInt // monthly price in kobo
-  PlanCode    String?
-  AnnualPrice BigInt? // discounted annual price in kobo
-  MaxUrls     Int? // how many short urls allowed
-  MaxClicks   Int? // click limit per month
-  CustomSlug  Int? // custom short codes
-  Analytics   Boolean  @default(false) // access to click analytics
-  IsActive    Boolean  @default(true)
-  Created     DateTime @default(now())
-  Updated     DateTime @updatedAt
+  Id                 String   @id @default(uuid())
+  Name               String   @unique
+  Price              BigInt // monthly price in kobo
+  PlanCode           String?
+  AnnualPrice        BigInt? // discounted annual price in kobo
+  MaxUrls            Int? // how many short urls allowed
+  MaxUrlsPerMonth    Int
+  MaxQrCodesPerMonth Int
+  MaxClicks          Int? // click limit per month
+  CustomSlug         Int // custom short codes
+  Analytics          Boolean  @default(false) // access to click analytics
+  IsActive           Boolean  @default(true)
+  Created            DateTime @default(now())
+  Updated            DateTime @updatedAt
 
   Subscriptions Subscription[]
 }
 
 model Subscription {
-  Id                      String       @id @default(uuid())
+  Id                      String             @id @default(uuid())
   UserId                  Int
   PlanId                  String
   PlanName                String
+  PlanCustomSlug          Int
+  PlanMaxUrls             Int?
+  PlanMaxMurlsPerMonth    Int
+  MaxQrCodesPerMonth      Int
+  PlanMaxClicks           Int?
   PlanPrice               BigInt // These are mostly for snapshots of the plan the user subscribes for incase of an edit to the plans
   BillingCycle            BillingCycle
-  IsActive                Boolean      @default(false)
-  GatewaySubscriptionCode String?      @unique
+  IsActive                Boolean            @default(false)
+  Status                  SubscriptionStatus @default(Pending)
+  GatewaySubscriptionCode String?            @unique
   GatewayCustomerCode     String?
   StartDate               DateTime?
   CancelledAt             DateTime?
   EndDate                 DateTime? // null = active until cancelled
-  Created                 DateTime     @default(now())
-  Updated                 DateTime     @updatedAt
+  Created                 DateTime           @default(now())
+  Updated                 DateTime           @updatedAt
 
-  User     Users      @relation(fields: [UserId], references: [Id])
-  Plan     Plan       @relation(fields: [PlanId], references: [Id])
+  User     Users                @relation(fields: [UserId], references: [Id])
+  Plan     Plan                 @relation(fields: [PlanId], references: [Id])
   Payments Payments[]
+  Usages   SubscriptionUsages[]
+}
+
+model SubscriptionUsages {
+  Id             String   @id @default(uuid())
+  SubscriptionId String
+  PeriodStart    DateTime
+  PeriodEnd      DateTime
+
+  LinksCreated      Int @default(0)
+  CustomSlugCreated Int @default(0) // this is to count the number of custom slug used per month
+  QrCodesCreated    Int @default(0)
+  ClicksReceived    Int @default(0)
+
+  Created DateTime @default(now())
+  Updated DateTime @updatedAt
+
+  Subscription Subscription @relation(fields: [SubscriptionId], references: [Id], onDelete: Cascade)
 }
 
 model Payments {

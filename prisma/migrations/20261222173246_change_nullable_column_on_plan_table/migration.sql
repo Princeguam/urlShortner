@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Plan" ALTER COLUMN "MaxUrls" DROP NOT NULL,
+ALTER COLUMN "MaxClicks" DROP NOT NULL;
