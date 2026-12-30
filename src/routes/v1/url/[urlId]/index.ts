@@ -9,6 +9,8 @@ import {
     convertToBoolean,
     Prisma,
     toId,
+    type TxResult,
+    TxAbort,
 } from "../../../../utilities/index.js";
 import {
     ErrorType,
@@ -25,6 +27,7 @@ import {
     kDefaultQueryCount,
     $Types,
     $Enums,
+    kRestrictedCustomSlugs,
 } from "../../../../constants/index.js";
 import humps from "humps";
 import { addDays, addHours, isAfter, add } from "date-fns";
@@ -49,7 +52,9 @@ type ArrangeOrder = "asc" | "desc";
 
 type QueryOrderByObject = Partial<Record<ArrangeBy, ArrangeOrder>>;
 
-interface UrlShortnerUpdateBody extends UrlShortnerPostBody {}
+interface UrlShortnerUpdateBody extends UrlShortnerPostBody {
+    isActive: boolean;
+}
 
 UrlIDRoute.get(
     "/:urlId",
@@ -79,7 +84,7 @@ UrlIDRoute.get(
 
         if (!url) {
             let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.UrlNotAvailable,
+                ErrorType.UrlUnavailable,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -129,7 +134,7 @@ UrlIDRoute.get(
 
         if (!urlExist) {
             let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.UrlNotAvailable,
+                ErrorType.UrlUnavailable,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -197,7 +202,7 @@ UrlIDRoute.get(
         }
 
         let whereClause: Prisma.HistoryWhereInput = {
-            UrlId: userId,
+            UrlId: urlId,
             Url: {
                 UserId: userId,
             },
@@ -290,7 +295,7 @@ UrlIDRoute.get(
 
         if (!url) {
             let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.UrlNotAvailable,
+                ErrorType.UrlUnavailable,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -331,7 +336,7 @@ UrlIDRoute.put(
 
         if (!urlExist) {
             let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.InvalidUrl,
+                ErrorType.UrlUnavailable,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -342,7 +347,9 @@ UrlIDRoute.put(
         if (body.customSlug) {
             let customSlug = await prismaClient.urls.findFirst({
                 where: {
-                    IsCustom: true,
+                    Id: {
+                        not: urlId,
+                    },
                     ShortUrl: body.customSlug,
                 },
                 select: { Id: true },
@@ -357,48 +364,111 @@ UrlIDRoute.put(
                 );
                 return;
             }
+
+            if (
+                kRestrictedCustomSlugs.includes(body.customSlug.toLowerCase())
+            ) {
+                let { message, errorCode, statusCode } = HandleServerError(
+                    ErrorType.CustomSlugAlreadyTaken,
+                );
+                res.status(statusCode).json(
+                    systemResponse(false, message, undefined, errorCode),
+                );
+                return;
+            }
         }
 
-        let transactionResult = await prismaClient.$transaction(async (tx) => {
-            let updatedUrl = await tx.urls.update({
-                where: {
-                    Id: urlId,
-                    UserId: userId,
-                },
-                data: {
-                    LongUrl: body.parentUrl ? body.parentUrl : urlExist.LongUrl,
-                    ExpiresAt: body.expiration ?? urlExist.ExpiresAt,
-                    ShortUrl: body.customSlug ?? urlExist.ShortUrl,
-                },
-            });
+        type UrlUpdateTxData = {
+            url: Prisma.UrlsGetPayload<{ select: typeof $Types.Url }>;
+            history: Prisma.HistoryGetPayload<{
+                select: typeof $Types.History;
+            }> | null;
+        };
 
-            let history = await tx.history.create({
-                data: {
-                    ChangedById: userId,
-                    UrlId: urlId,
-                    PreviousShortUrl: urlExist.ShortUrl,
-                    NewShortUrl: updatedUrl ? updatedUrl.ShortUrl : null,
-                    PreviousLongUrl: urlExist.LongUrl,
-                    NewLongUrl: updatedUrl ? updatedUrl.LongUrl : null,
-                    Action: $Enums.ChangeAction.UPDATE,
-                    PreviousExpiration: urlExist.ExpiresAt,
-                    NewExpiration: updatedUrl
-                        ? updatedUrl.ExpiresAt
-                        : urlExist.ExpiresAt,
+        let transact: TxResult<UrlUpdateTxData>;
+
+        try {
+            let data = await prismaClient.$transaction(
+                async (tx) => {
+                    let url = await tx.urls.update({
+                        where: {
+                            Id: urlId,
+                            UserId: userId,
+                        },
+                        data: {
+                            LongUrl: body.parentUrl
+                                ? body.parentUrl
+                                : urlExist.LongUrl,
+                            ExpiresAt: body.expiration ?? urlExist.ExpiresAt,
+                            ShortUrl: body.customSlug ?? urlExist.ShortUrl,
+                            IsActive: body.isActive ?? urlExist.IsActive,
+                            Title: body.title ?? urlExist.Title,
+                        },
+                        select: $Types.Url,
+                    });
+                    let history: UrlUpdateTxData["history"] = null;
+                    if (
+                        body.customSlug ||
+                        body.expiration ||
+                        body.parentUrl ||
+                        body.title
+                    ) {
+                        history = await tx.history.create({
+                            data: {
+                                ChangedById: userId,
+                                UrlId: urlId,
+                                PreviousShortUrl: urlExist.ShortUrl,
+                                NewShortUrl: url ? url.ShortUrl : null,
+                                PreviousLongUrl: urlExist.LongUrl,
+                                NewLongUrl: url ? url.LongUrl : null,
+                                Action: $Enums.ChangeAction.UPDATE,
+                                PreviousExpiration: urlExist.ExpiresAt,
+                                NewExpiration: url
+                                    ? url.ExpiresAt
+                                    : urlExist.ExpiresAt,
+                            },
+                            select: $Types.History,
+                        });
+                    }
+                    return { url, history };
                 },
-                select: $Types.History,
-            });
-            return { updatedUrl, history };
-        });
-        await invalidateCache(
-            "json",
-            transactionResult.history.PreviousLongUrl,
-        );
+                { isolationLevel: "Serializable" },
+            );
+
+            transact = { ok: true, data: data };
+        } catch (err: any) {
+            if (err instanceof TxAbort) {
+                transact = { ok: false, errorType: err.errorType };
+            } else if (err.code === "P2002") {
+                transact = {
+                    ok: false,
+                    errorType: ErrorType.CustomSlugAlreadyTaken,
+                };
+            } else {
+                throw err;
+            }
+        }
+
+        if (!transact.ok) {
+            let { statusCode, message, errorCode } = HandleServerError(
+                transact.errorType,
+            );
+            res.status(statusCode).json(
+                systemResponse(false, message, undefined, errorCode),
+            );
+            return;
+        }
+
+        let history = transact.data.history;
+        let updatedUrl = transact.data.url;
+
+        // COME HERE TO FIX THE INVALIDATION OF CACHED DATA
+        // await invalidateCache("json", history.PreviousLongUrl);
         res.status(200).json(
             systemResponse(
                 true,
                 kDefaultSuccessMessage,
-                humps.camelizeKeys(transactionResult.history),
+                humps.camelizeKeys(updatedUrl),
                 undefined,
             ),
         );

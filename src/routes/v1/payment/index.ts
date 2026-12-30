@@ -9,10 +9,10 @@ import {
     kUserEmailStoreKey,
     kUserIdStoreKey,
 } from "../../../constants/strings.js";
-import { prismaClient } from "../../../utilities/prismaClient.js";
 import * as uuid from "uuid";
 import {
     $Enums,
+    $Types,
     ErrorType,
     HandleServerError,
 } from "../../../constants/index.js";
@@ -24,6 +24,10 @@ import {
     kPaymentCurrency,
     webhookVerify,
     convertToPaytackAmount,
+    Prisma,
+    prismaClient,
+    type TxResult,
+    TxAbort,
 } from "../../../utilities/index.js";
 import humps from "humps";
 import { addMonths } from "date-fns";
@@ -43,6 +47,7 @@ interface PaymentSubscriptionRequestBody {
 
 // A WAY FOR CUSTOMERS TO UPGRADE THEIR SUBSCRIPTION FROM A PLAN TO ANOTHER
 
+// THIS WILL BE THE NORMAL CHECKOUT
 PaymentRoute.post(
     "/subscription",
     v1AuthMiddleware(),
@@ -71,23 +76,120 @@ PaymentRoute.post(
             return;
         }
 
-        let plan = await prismaClient.plan.findUnique({
-            where: {
-                Id: body.planId,
-            },
-            select: {
-                Id: true,
-                Name: true,
-                Price: true,
-                AnnualPrice: true,
-                MaxClicks: true,
-                PlanCode: true,
-            },
-        });
+        type PaymentTxData = {
+            subscription: Prisma.SubscriptionGetPayload<{
+                select: typeof $Types.Subscription;
+            }>;
+            payment: Prisma.PaymentsGetPayload<{
+                select: typeof $Types.Payment;
+            }>;
+            plan: Prisma.PlanGetPayload<{ select: typeof $Types.Plan }>;
+        };
 
-        if (!plan) {
-            let { message, errorCode, statusCode } = HandleServerError(
-                ErrorType.PlanUnavailable,
+        let transact: TxResult<PaymentTxData>;
+
+        try {
+            let data = await prismaClient.$transaction(
+                async (tx) => {
+                    let plan = await tx.plan.findUnique({
+                        where: {
+                            Id: body.planId,
+                            IsActive: true,
+                        },
+                        select: $Types.Plan,
+                    });
+
+                    if (!plan) {
+                        throw new TxAbort(ErrorType.PlanUnavailable);
+                    }
+
+                    if (plan.Name === $Enums.PlanType.Free) {
+                        throw new TxAbort(ErrorType.PlanUnavailable);
+                    }
+
+                    let reference = `shtn-${uuid.v4()}`;
+
+                    let amount = convertToPaytackAmount(plan.Price);
+
+                    let currentActiveSubscription =
+                        await tx.subscription.findFirst({
+                            where: {
+                                UserId: userId,
+                                IsActive: true,
+                                Status: $Enums.SubscriptionStatus.Active,
+                            },
+                            select: {
+                                Id: true,
+                                PlanName: true,
+                                Status: true,
+                            },
+                        });
+
+                    if (
+                        currentActiveSubscription &&
+                        currentActiveSubscription.PlanName !==
+                            $Enums.PlanType.Free
+                    ) {
+                        throw new TxAbort(ErrorType.ActivePlanNotFree);
+                    }
+
+                    let subscription = await tx.subscription.create({
+                        data: {
+                            UserId: userId,
+                            PlanId: plan.Id,
+                            PlanName: plan.Name,
+                            PlanPrice: plan.Price,
+                            PlanCustomSlug: plan.CustomSlug,
+                            PlanMaxUrls: plan.MaxUrls,
+                            PlanMaxClicks: plan.MaxClicks,
+                            PlanMaxMurlsPerMonth: plan.MaxUrlsPerMonth,
+                            MaxQrCodesPerMonth: plan.MaxQrCodesPerMonth,
+                            BillingCycle: body.billingCycle, // For this I'll only implement Monthly billing, then later i'll expand to Anually
+                        },
+                        select: $Types.Subscription,
+                    });
+
+                    let payment = await tx.payments.create({
+                        data: {
+                            UserId: userId,
+                            SubscriptionId: subscription.Id,
+                            Amount: amount,
+                            Currency: kPaymentCurrency.NGN,
+                            Reference: reference,
+                            Status: $Enums.PaymentStatus.PENDING,
+                            Description: `Plan: ${plan.Name} ${subscription.BillingCycle} Subscription`,
+                            // PaystackChannel: kPaymentChannels
+                        },
+                        select: $Types.Payment,
+                    });
+
+                    return { subscription, payment, plan };
+                },
+                { isolationLevel: "Serializable" },
+            );
+
+            transact = { ok: true, data: data };
+        } catch (err: any) {
+            if (err instanceof TxAbort) {
+                transact = { ok: false, errorType: err.errorType };
+            } else if (err.code === "P2002") {
+                transact = {
+                    ok: false,
+                    errorType: ErrorType.SubscriptionAlreadyExist,
+                };
+            } else if (["P2034", "P2025"].includes(err.code)) {
+                transact = {
+                    ok: false,
+                    errorType: ErrorType.RecordStateChanged,
+                };
+            } else {
+                throw err;
+            }
+        }
+
+        if (!transact.ok) {
+            let { statusCode, message, errorCode } = HandleServerError(
+                transact.errorType,
             );
             res.status(statusCode).json(
                 systemResponse(false, message, undefined, errorCode),
@@ -95,59 +197,10 @@ PaymentRoute.post(
             return;
         }
 
-        let reference = `SHN_${uuid.v4()}`;
-
-        let amount = plan.Price;
-
-        let { subscription, payment } = await prismaClient.$transaction(
-            async (tx) => {
-                let subscription = await tx.subscription.create({
-                    data: {
-                        UserId: userId,
-                        PlanId: plan.Id,
-                        PlanName: plan.Name,
-                        PlanPrice: plan.Price,
-                        BillingCycle: body.billingCycle,
-                    },
-                    select: {
-                        Id: true,
-                        IsActive: true,
-                        GatewaySubscriptionCode: true,
-                        GatewayCustomerCode: true,
-                        BillingCycle: true,
-                    },
-                });
-
-                let payment = await tx.payments.create({
-                    data: {
-                        UserId: userId,
-                        SubscriptionId: subscription.Id,
-                        Amount: amount,
-                        Currency: kPaymentCurrency.NGN,
-                        Reference: reference,
-                        Status: $Enums.PaymentStatus.PENDING,
-                        Description: `Plan: ${plan.Name} ${subscription.BillingCycle} Subscription`,
-                        // PaystackChannel: kPaymentChannels
-                    },
-                    select: {
-                        Id: true,
-                        UserId: true,
-                        SubscriptionId: true,
-                        Amount: true,
-                        Currency: true,
-                        Status: true,
-                        Reference: true,
-                        Description: true,
-                    },
-                });
-
-                return { subscription, payment };
-            },
-        );
-
+        let { subscription, payment, plan } = transact.data;
         let env = process.env.NODE_ENV;
 
-        let paystackAmount = convertToPaytackAmount(amount);
+        let paystackAmount = convertToPaytackAmount(payment.Amount);
 
         let transaction = await initializePayment({
             email: email,
@@ -155,7 +208,7 @@ PaymentRoute.post(
             currency: kPaymentCurrency.NGN,
             plan: plan.PlanCode,
             reference: payment.Reference,
-            callback_url: `${env === "production" ? kBaseUrl : kLocalHost}/payment/verify?reference=${reference}`,
+            callback_url: `${env === "production" ? kBaseUrl : kLocalHost}/payment/verify?reference=${payment.Reference}`,
             metadata: {
                 userId: payment.UserId,
                 subscriptionId: payment.SubscriptionId,
@@ -169,7 +222,7 @@ PaymentRoute.post(
             systemResponse(
                 true,
                 kDefaultSuccessMessage,
-                humps.camelizeKeys(transaction),
+                humps.camelizeKeys(transaction.data),
                 undefined,
             ),
         );

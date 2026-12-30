@@ -46,7 +46,7 @@ ProfileRoute.use(v1AuthMiddleware());
 
 ProfileRoute.get(
     "/",
-    cache({ ttlSeconds: 60 }),
+    // cache({ ttlSeconds: 60 }),
     asyncHandler(async (req: Request, res: Response) => {
         let userId = req.store.get(kUserIdStoreKey);
 
@@ -61,6 +61,8 @@ ProfileRoute.get(
                 Email: true,
                 EmailVerified: true,
                 IsDeleted: true,
+                AvatarUrl: true,
+                Created: true,
             },
         });
 
@@ -270,7 +272,9 @@ ProfileRoute.put(
             data: {
                 Username: body.username ?? profile.Username,
                 Email: body.email ?? profile.Email,
-                IsActive: convertToBoolean(body.isActive) ?? profile.IsActive,
+                IsActive: body.isActive
+                    ? convertToBoolean(body.isActive)
+                    : profile.IsActive,
                 AvatarUrl: body.avatarUrl ?? profile.AvatarUrl,
             },
             select: $Types.User,
